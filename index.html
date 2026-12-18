@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D Model Viewer</title>
+<style>
+  html,body{margin:0;height:100%;background:#1b1d22;color:#ddd;font:13px system-ui,sans-serif;overflow:hidden}
+  #app{display:flex;height:100%}
+  #side{width:240px;background:#24272e;border-right:1px solid #333;display:flex;flex-direction:column}
+  #side h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#888;margin:14px 12px 6px}
+  #file{margin:0 12px 6px;color:#aaa;word-break:break-all}
+  #anims{flex:1;overflow:auto;padding:0 6px}
+  #anims button{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:0;color:#ddd;padding:7px 8px;border-radius:5px;cursor:pointer;font:inherit}
+  #anims button:hover{background:#30343c}
+  #anims button.on{background:#3d6bd8;color:#fff}
+  #anims small{opacity:.6}
+  .opts{padding:8px 12px;border-top:1px solid #333}
+  .opts label{display:flex;align-items:center;gap:6px;margin:5px 0}
+  #view{flex:1;position:relative}
+  canvas{display:block}
+  #bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 14px;background:linear-gradient(transparent,#000a)}
+  #bar button{background:#3d6bd8;color:#fff;border:0;border-radius:5px;width:34px;height:28px;cursor:pointer;font-size:14px}
+  #time{flex:1}
+  #drop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#3d6bd855;font-size:22px;pointer-events:none}
+  #msg{position:absolute;top:12px;left:12px;color:#aaa}
+  input[type=range]{accent-color:#3d6bd8}
+</style>
+<script type="importmap">
+{"imports":{"three":"./lib/three/three.module.js",
+"three/addons/":"./lib/three/addons/"}}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h2>Model</h2>
+    <div id="file">Drop a file anywhere, or <label style="color:#7aa2ff;cursor:pointer;text-decoration:underline">open…<input id="pick" type="file" hidden accept=".glb,.gltf,.fbx,.obj,.dae,.stl,.ply"></label></div>
+    <h2>Animations <span id="count"></span></h2>
+    <div id="anims"></div>
+    <div class="opts">
+      <label>Speed <input id="speed" type="range" min="0.1" max="2" step="0.05" value="1"> <span id="speedv">1.00×</span></label>
+      <label><input id="loop" type="checkbox" checked> Loop</label>
+      <label><input id="skel" type="checkbox"> Show skeleton</label>
+      <label><input id="wire" type="checkbox"> Wireframe</label>
+      <label><input id="tex" type="checkbox" checked> Texture colors</label>
+      <label><input id="vcol" type="checkbox" checked> Vertex colors</label>
+      <label><input id="shiny" type="checkbox"> Shiny materials (as in file)</label>
+      <label><input id="flat" type="checkbox"> Flat lighting (no shading)</label>
+      <label><input id="grid" type="checkbox" checked> Floor grid</label>
+      <label><input id="inplace" type="checkbox"> Keep in place (ignore root motion)</label>
+    </div>
+    <div class="opts" style="color:#888;font-size:11.5px;line-height:1.6">Left-drag rotate · Middle/right-drag pan · Wheel zoom<br>Space play/pause · ↑↓ animation · F reframe<br>Ctrl+O open · Ctrl+N new window · F11 fullscreen</div>
+  </div>
+  <div id="view">
+    <div id="msg"></div>
+    <div id="bar"><button id="play">❚❚</button><input id="time" type="range" min="0" max="1" step="0.001" value="0"><span id="tlabel">0.00 s</span></div>
+    <div id="drop">Drop model here</div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
+import {ColladaLoader} from 'three/addons/loaders/ColladaLoader.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
+import {TGALoader} from 'three/addons/loaders/TGALoader.js';
+
+const $=id=>document.getElementById(id);
+const view=$('view');
+const renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
+renderer.setPixelRatio(devicePixelRatio); renderer.outputColorSpace=THREE.SRGBColorSpace;
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x2a2d34);
+scene.add(new THREE.HemisphereLight(0xffffff,0x444455,2.2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(1,2,1.5); scene.add(sun);
+const fill=new THREE.DirectionalLight(0xffffff,0.8); fill.position.set(-1.5,1,-1); scene.add(fill);
+const camera=new THREE.PerspectiveCamera(40,1,0.001,1e6);
+const controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.zoomToCursor=true;
+controls.mouseButtons={LEFT:THREE.MOUSE.ROTATE,MIDDLE:THREE.MOUSE.PAN,RIGHT:THREE.MOUSE.PAN};
+let grid=null, model=null, mixer=null, clips=[], action=null, skel=null, rootBones=[], rootRest=[];
+const clock=new THREE.Clock(); let paused=false, scrubbing=false;
+
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize); resize();
+
+function frame(){
+  const box=new THREE.Box3().setFromObject(model,true);
+  const size=box.getSize(new THREE.Vector3()), c=box.getCenter(new THREE.Vector3());
+  const r=Math.max(size.x,size.y,size.z)||1;
+  camera.near=r/2000; camera.far=r*200; camera.updateProjectionMatrix();
+  camera.position.set(c.x+r*0.6,c.y+r*0.25,c.z+r*1.6); controls.target.copy(c); controls.minDistance=r/500; controls.update();
+  if(grid) scene.remove(grid);
+  grid=new THREE.GridHelper(r*4,20,0x555a66,0x3a3e48); grid.position.y=box.min.y; grid.visible=$('grid').checked; scene.add(grid);
+}
+
+function clear(){
+  if(model){scene.remove(model);} if(skel){scene.remove(skel);skel=null;}
+  mixer=null; clips=[]; action=null; $('anims').innerHTML=''; $('count').textContent='';
+}
+
+function setup(obj,animations,name){
+  clear(); model=obj; scene.add(model);
+  model.traverse(o=>{ if((o.isMesh||o.isPoints) && o.geometry && !o.geometry.attributes.normal && o.isMesh) o.geometry.computeVertexNormals(); });
+  model.traverse(o=>{ if(o.isMesh){o.frustumCulled=false; const ms=arr(o.material); ms.forEach(m=>{m.side=THREE.DoubleSide;}); if(!o.material) o.material=new THREE.MeshStandardMaterial({color:0xbbbbbb});}});
+  if(!animations.length) model.traverse(o=>{ if(o.isMesh && !o.material.map && o.geometry && !o.geometry.attributes.color && o.material.color && o.material.color.getHex()===0xffffff) o.material.color.set(0xbbbbbb); });
+  frame();
+  skel=new THREE.SkeletonHelper(model); skel.visible=$('skel').checked; scene.add(skel);
+  // root bones for "keep in place"
+  rootBones=[]; model.traverse(o=>{ if(o.isBone && !(o.parent&&o.parent.isBone)) rootBones.push(o); });
+  rootRest=rootBones.map(b=>b.position.clone());
+  $('file').firstChild.textContent=name+' '; document.title=name+' — 3D Model Viewer';
+  clips=animations; $('count').textContent=clips.length?`(${clips.length})`:'';
+  if(clips.length){
+    mixer=new THREE.AnimationMixer(model);
+    clips.forEach((cl,i)=>{const b=document.createElement('button');b.innerHTML=`<span>${cl.name||'Animation '+(i+1)}</span><small>${cl.duration.toFixed(1)}s</small>`;b.onclick=()=>playClip(i);$('anims').appendChild(b);});
+    const idle=clips.findIndex(c=>/idle/i.test(c.name)); playClip(idle>=0?idle:0);
+  } else $('anims').innerHTML='<div style="padding:6px 8px;color:#888">No animations in this file</div>';
+  model.traverse(o=>{ if(o.isMesh) mats(o).forEach(m=>{ m.userData.origMap=m.map||null; }); });
+  applyWire(); applyShine(); applyColors(); applyFlat(); $('msg').textContent='';
+  if(loadState&&loadState.done) fixMissing();
+}
+const arr=m=>m?(Array.isArray(m)?m:[m]):[];
+const mats=o=>o.userData.lit?[...arr(o.userData.lit),...arr(o.userData.flat)]:arr(o.material);
+function applyFlat(){
+  if(!model) return; const flat=$('flat').checked;
+  model.traverse(o=>{ if(!o.isMesh) return;
+    if(!o.userData.lit) o.userData.lit=o.material;
+    if(flat && !o.userData.flat){
+      const mk=m=>{ const b=new THREE.MeshBasicMaterial({color:m.color?m.color.clone():0xffffff,map:m.map,vertexColors:m.vertexColors,
+        transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,side:m.side,wireframe:m.wireframe});
+        b.userData.origMap=m.userData.origMap; return b; };
+      o.userData.flat=Array.isArray(o.userData.lit)?o.userData.lit.map(mk):mk(o.userData.lit);
+    }
+    o.material=flat?o.userData.flat:o.userData.lit; });
+  applyColors();
+}
+$('flat').onchange=applyFlat;
+let loadState=null;
+const TEXPROPS=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','specularMap','alphaMap','lightMap','displacementMap'];
+function texMissing(t){ if(!t) return false; const im=t.image||(t.source&&t.source.data); return !im || (im.complete===true && !im.naturalWidth) || im.width===0; }
+function fixMissing(){
+  if(!model) return; let n=0;
+  model.traverse(o=>{ if(o.isMesh) mats(o).forEach(m=>{
+    TEXPROPS.forEach(k=>{ if(texMissing(m[k])){ if(k==='map'){ m.userData.origMap=null; if(m.color&&m.color.getHex()===0) m.color.set(0xbbbbbb); } m[k]=null; m.needsUpdate=true; n++; } });
+  }); });
+  if(n) $('msg').textContent='Some textures were not found ('+n+') — shown without them';
+  applyColors();
+}
+function applyColors(){
+  if(!model) return; const tex=$('tex').checked, vc=$('vcol').checked;
+  model.traverse(o=>{ if(!o.isMesh) return; const hasVC=!!(o.geometry&&o.geometry.attributes.color);
+    mats(o).forEach(m=>{ const want=tex?m.userData.origMap:null; if(m.map!==want){m.map=want; m.needsUpdate=true;}
+      const v=hasVC&&vc; if(m.vertexColors!==v){ m.vertexColors=v; m.needsUpdate=true; } }); });
+}
+$('tex').onchange=applyColors; $('vcol').onchange=applyColors;
+
+function playClip(i){
+  if(!mixer) return; mixer.stopAllAction();
+  model.traverse(o=>{}); // pose resets via stopAllAction
+  action=mixer.clipAction(clips[i]); action.reset();
+  action.setLoop($('loop').checked?THREE.LoopRepeat:THREE.LoopOnce,Infinity); action.clampWhenFinished=true;
+  action.play(); paused=false; $('play').textContent='❚❚';
+  [...$('anims').children].forEach((b,j)=>b.classList.toggle('on',j===i));
+  $('time').max=clips[i].duration;
+}
+
+function applyShine(){
+  const on=$('shiny').checked;
+  if(model) model.traverse(o=>{ if(!o.isMesh) return; mats(o).forEach(m=>{
+    if(!m.userData.orig) m.userData.orig={roughness:m.roughness,metalness:m.metalness,shininess:m.shininess,specular:m.specular&&m.specular.clone(),envMapIntensity:m.envMapIntensity};
+    const g=m.userData.orig;
+    if('roughness' in m) m.roughness=on?g.roughness:1;
+    if('metalness' in m) m.metalness=on?g.metalness:0;
+    if('shininess' in m) m.shininess=on?g.shininess:0;
+    if(m.specular) m.specular.copy(on?g.specular:new THREE.Color(0));
+    if('specularIntensity' in m) m.specularIntensity=on?1:0;
+    m.needsUpdate=true; }); });
+}
+$('shiny').onchange=applyShine;
+function applyWire(){ if(model) model.traverse(o=>{ if(o.isMesh) mats(o).forEach(m=>m.wireframe=$('wire').checked); }); }
+$('wire').onchange=applyWire;
+$('skel').onchange=()=>{ if(skel) skel.visible=$('skel').checked; };
+$('grid').onchange=()=>{ if(grid) grid.visible=$('grid').checked; };
+$('loop').onchange=()=>{ if(action){ action.setLoop($('loop').checked?THREE.LoopRepeat:THREE.LoopOnce,Infinity); if($('loop').checked) action.paused=false; } };
+$('speed').oninput=()=>{ $('speedv').textContent=(+$('speed').value).toFixed(2)+'×'; };
+$('play').onclick=()=>{ paused=!paused; $('play').textContent=paused?'▶':'❚❚'; if(action&&!paused&&!action.isRunning()){action.reset().play();} };
+$('time').addEventListener('pointerdown',()=>scrubbing=true);
+addEventListener('pointerup',()=>scrubbing=false);
+$('time').oninput=()=>{ if(action){ action.time=+$('time').value; action.paused=false; mixer.update(0);} };
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'&&e.target.type!=='range') return;
+  if(e.code==='Space'){e.preventDefault();$('play').click();}
+  if(e.code==='ArrowDown'||e.code==='ArrowUp'){e.preventDefault(); if(!clips.length) return; const cur=[...$('anims').children].findIndex(b=>b.classList.contains('on')); playClip((cur+(e.code==='ArrowDown'?1:-1)+clips.length)%clips.length);}
+  if(e.code==='KeyF'&&model) frame();
+});
+
+function loadURL(url,name,blobs){
+  const ext=name.split('.').pop().toLowerCase(); $('msg').textContent='Loading '+name+'…';
+  const mgr=new THREE.LoadingManager();
+  const st=loadState={done:false}; mgr.onLoad=()=>{ st.done=true; if(loadState===st) fixMissing(); };
+  mgr.onError=u=>{ console.warn('missing',u); };
+  mgr.addHandler(/\.tga$/i,new TGALoader(mgr));
+  const baseDir=new URL('.',new URL(url,location.href)).href;
+  const IMG=/\.(png|jpe?g|tga|bmp|gif|webp|dds|tiff?)$/i;
+  mgr.setURLModifier(u=>{
+    if(/^(data|blob):/.test(u)) return u;
+    const dec=decodeURIComponent(u), base=dec.split('/').pop().split('\\').pop();
+    if(blobs) return blobs[base]||u;
+    if(IMG.test(base) && (dec.includes('\\') || !u.startsWith(baseDir) || dec.slice(decodeURIComponent(baseDir).length).includes('//'))) return baseDir+encodeURIComponent(base);
+    return u; });
+  const err=e=>{ console.error(e); $('msg').textContent='Could not load '+name+': '+(e.message||e); };
+  if(ext==='glb'||ext==='gltf') new GLTFLoader(mgr).load(url,g=>setup(g.scene,g.animations,name),undefined,err);
+  else if(ext==='fbx') new FBXLoader(mgr).load(url,o=>setup(o,o.animations,name),undefined,err);
+  else if(ext==='obj') fetch(url).then(r=>r.text()).then(txt=>{
+    const objL=new OBJLoader(mgr), m=txt.match(/^mtllib\s+(.+)$/m);
+    const done=()=>{ try{ setup(objL.parse(txt),[],name); }catch(e){err(e);} };
+    if(!m) return done();
+    const mtlURL=blobs?(blobs[m[1].trim()]||''):new URL(m[1].trim().split('/').map(encodeURIComponent).join('/'),new URL(url,location.href)).href;
+    if(!mtlURL) return done();
+    const ml=new MTLLoader(mgr); if(!blobs) ml.setResourcePath(new URL('.',new URL(url,location.href)).href);
+    ml.load(mtlURL,mats=>{ mats.preload(); objL.setMaterials(mats); done(); },undefined,()=>done());
+  }).catch(err);
+  else if(ext==='dae') new ColladaLoader(mgr).load(url,c=>setup(c.scene,c.animations||c.scene.animations||[],name),undefined,err);
+  else if(ext==='stl'||ext==='ply'){ (ext==='stl'?new STLLoader(mgr):new PLYLoader(mgr)).load(url,geo=>{geo.rotateX(-Math.PI/2); if(!geo.attributes.normal) geo.computeVertexNormals(); const vc=!!geo.attributes.color; setup(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:vc?0xffffff:0xbbbbbb,vertexColors:vc})),[],name);},undefined,err); }
+  else $('msg').textContent='Unsupported format: .'+ext;
+}
+function loadFiles(files){
+  files=[...files]; const blobs={}; files.forEach(f=>blobs[f.name]=URL.createObjectURL(f));
+  const main=files.find(f=>/\.(glb|gltf|fbx|obj|dae|stl|ply)$/i.test(f.name)); if(!main) return;
+  loadURL(blobs[main.name],main.name,blobs);
+}
+$('pick').onchange=e=>loadFiles(e.target.files);
+addEventListener('dragover',e=>{e.preventDefault();$('drop').style.display='flex';});
+addEventListener('dragleave',e=>{ if(!e.relatedTarget) $('drop').style.display='none'; });
+addEventListener('drop',e=>{e.preventDefault();$('drop').style.display='none';loadFiles(e.dataTransfer.files);});
+
+const q=new URLSearchParams(location.search).get('file');
+if(q) loadURL(q,decodeURIComponent(q.split('/').pop()));
+else $('msg').textContent='Drop a .glb / .gltf / .fbx / .obj / .dae / .stl / .ply file here';
+
+renderer.setAnimationLoop(()=>{
+  const dt=clock.getDelta();
+  if(mixer&&!paused&&!scrubbing) mixer.update(dt*(+$('speed').value));
+  if($('inplace').checked) rootBones.forEach((b,i)=>{ b.position.x=rootRest[i].x; b.position.z=rootRest[i].z; });
+  if(action){ $('time').value=action.time; $('tlabel').textContent=action.time.toFixed(2)+' s'; }
+  controls.update(); renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>

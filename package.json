@@ -1,0 +1,73 @@
+{
+  "name": "3d-model-viewer",
+  "productName": "3D Model Viewer",
+  "version": "1.0.0",
+  "description": "Simple desktop 3D model viewer for Linux with animation playback (glb, gltf, fbx, obj, dae, stl, ply)",
+  "main": "main.js",
+  "author": "elevchyt",
+  "license": "MIT",
+  "scripts": {
+    "vendor": "node scripts/vendor.js",
+    "start": "npm run vendor && electron .",
+    "dist": "npm run vendor && electron-builder --linux AppImage"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "three": "0.170.0"
+  },
+  "allowScripts": {
+    "electron-winstaller": false
+  },
+  "build": {
+    "appId": "io.github.elevchyt.modelviewer",
+    "productName": "3D Model Viewer",
+    "asar": false,
+    "files": [
+      "index.html",
+      "main.js",
+      "icon.png",
+      "package.json",
+      "lib/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "icon.png",
+      "category": "Graphics",
+      "artifactName": "3D-Model-Viewer-${version}.AppImage",
+      "executableName": "model-viewer",
+      "mimeTypes": [
+        "model/gltf-binary",
+        "model/gltf+json",
+        "model/x-fbx",
+        "model/obj",
+        "model/vnd.collada+xml",
+        "model/stl",
+        "model/x-ply"
+      ],
+      "syncDesktopName": true
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "glb",
+          "gltf",
+          "fbx",
+          "obj",
+          "dae",
+          "stl",
+          "ply"
+        ],
+        "name": "3D model"
+      }
+    ]
+  },
+  "desktopName": "model-viewer.desktop",
+  "repository": "github:elevchyt/3d-model-viewer"
+}
