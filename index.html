@@ -34,7 +34,7 @@
 <div id="app">
   <div id="side">
     <h2>Model</h2>
-    <div id="file">Drop a file anywhere, or <label style="color:#7aa2ff;cursor:pointer;text-decoration:underline">open…<input id="pick" type="file" hidden accept=".glb,.gltf,.fbx,.obj,.dae,.stl,.ply"></label></div>
+    <div id="file">Drop a file anywhere, or <label style="color:#7aa2ff;cursor:pointer;text-decoration:underline">open…<input id="pick" type="file" hidden multiple></label></div>
     <h2>Animations <span id="count"></span></h2>
     <div id="anims"></div>
     <div class="opts">
@@ -49,7 +49,7 @@
       <label><input id="grid" type="checkbox" checked> Floor grid</label>
       <label><input id="inplace" type="checkbox"> Keep in place (ignore root motion)</label>
     </div>
-    <div class="opts" style="color:#888;font-size:11.5px;line-height:1.6">Left-drag rotate · Middle/right-drag pan · Wheel zoom<br>Space play/pause · ↑↓ animation · F reframe<br>Ctrl+O open · Ctrl+N new window · F11 fullscreen</div>
+    <div class="opts" style="color:#888;font-size:11.5px;line-height:1.6">GTA: drop a .ifp onto a loaded .dff to add its animations<br>Left-drag rotate · Middle/right-drag pan · Wheel zoom<br>Space play/pause · ↑↓ animation · F reframe<br>Ctrl+O open · Ctrl+N new window · F11 fullscreen</div>
   </div>
   <div id="view">
     <div id="msg"></div>
@@ -68,9 +68,15 @@ import {ColladaLoader} from 'three/addons/loaders/ColladaLoader.js';
 import {STLLoader} from 'three/addons/loaders/STLLoader.js';
 import {PLYLoader} from 'three/addons/loaders/PLYLoader.js';
 import {TGALoader} from 'three/addons/loaders/TGALoader.js';
+import {loadImageTexture,basename} from './loaders/textures.js';
+
+// file types this viewer opens as a model (more ride along as textures/animations)
+const MODEL_EXT=['glb','gltf','fbx','obj','dae','stl','ply','3ds','3mf','amf','wrl','vrml','lwo','md2','vox','kmz','mdl','mdx','dff'];
+const MODEL_RE=new RegExp('\\.('+MODEL_EXT.join('|')+')$','i');
 
 const $=id=>document.getElementById(id);
 const view=$('view');
+$('pick').accept=[...MODEL_EXT,'txd','ifp','mtl','blp','png','jpg','jpeg','tga','dds','bmp'].map(e=>'.'+e).join(',');
 const renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
 renderer.setPixelRatio(devicePixelRatio); renderer.outputColorSpace=THREE.SRGBColorSpace;
 view.prepend(renderer.domElement);
@@ -107,7 +113,6 @@ function setup(obj,animations,name){
   model.traverse(o=>{ if((o.isMesh||o.isPoints) && o.geometry && !o.geometry.attributes.normal && o.isMesh) o.geometry.computeVertexNormals(); });
   model.traverse(o=>{ if(o.isMesh){o.frustumCulled=false; const ms=arr(o.material); ms.forEach(m=>{m.side=THREE.DoubleSide;}); if(!o.material) o.material=new THREE.MeshStandardMaterial({color:0xbbbbbb});}});
   if(!animations.length) model.traverse(o=>{ if(o.isMesh && !o.material.map && o.geometry && !o.geometry.attributes.color && o.material.color && o.material.color.getHex()===0xffffff) o.material.color.set(0xbbbbbb); });
-  frame();
   skel=new THREE.SkeletonHelper(model); skel.visible=$('skel').checked; scene.add(skel);
   // root bones for "keep in place"
   rootBones=[]; model.traverse(o=>{ if(o.isBone && !(o.parent&&o.parent.isBone)) rootBones.push(o); });
@@ -119,6 +124,7 @@ function setup(obj,animations,name){
     clips.forEach((cl,i)=>{const b=document.createElement('button');b.innerHTML=`<span>${cl.name||'Animation '+(i+1)}</span><small>${cl.duration.toFixed(1)}s</small>`;b.onclick=()=>playClip(i);$('anims').appendChild(b);});
     const idle=clips.findIndex(c=>/idle/i.test(c.name)); playClip(idle>=0?idle:0);
   } else $('anims').innerHTML='<div style="padding:6px 8px;color:#888">No animations in this file</div>';
+  if(mixer) mixer.update(0); model.updateMatrixWorld(true); frame(); // frame the pose that's playing
   model.traverse(o=>{ if(o.isMesh) mats(o).forEach(m=>{ m.userData.origMap=m.map||null; }); });
   applyWire(); applyShine(); applyColors(); applyFlat(); $('msg').textContent='';
   if(loadState&&loadState.done) fixMissing();
@@ -131,7 +137,7 @@ function applyFlat(){
     if(!o.userData.lit) o.userData.lit=o.material;
     if(flat && !o.userData.flat){
       const mk=m=>{ const b=new THREE.MeshBasicMaterial({color:m.color?m.color.clone():0xffffff,map:m.map,vertexColors:m.vertexColors,
-        transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,side:m.side,wireframe:m.wireframe});
+        transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,side:m.side,wireframe:m.wireframe,visible:m.visible,blending:m.blending,depthWrite:m.depthWrite});
         b.userData.origMap=m.userData.origMap; return b; };
       o.userData.flat=Array.isArray(o.userData.lit)?o.userData.lit.map(mk):mk(o.userData.lit);
     }
@@ -225,11 +231,67 @@ function loadURL(url,name,blobs){
   }).catch(err);
   else if(ext==='dae') new ColladaLoader(mgr).load(url,c=>setup(c.scene,c.animations||c.scene.animations||[],name),undefined,err);
   else if(ext==='stl'||ext==='ply'){ (ext==='stl'?new STLLoader(mgr):new PLYLoader(mgr)).load(url,geo=>{geo.rotateX(-Math.PI/2); if(!geo.attributes.normal) geo.computeVertexNormals(); const vc=!!geo.attributes.color; setup(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:vc?0xffffff:0xbbbbbb,vertexColors:vc})),[],name);},undefined,err); }
+  else if(['mdl','mdx','dff'].includes(ext)) loadGame(url,name,ext,blobs).catch(err);
+  else if(ext==='3ds') import('three/addons/loaders/TDSLoader.js').then(({TDSLoader})=>{ const l=new TDSLoader(mgr); if(!blobs) l.setResourcePath(baseDir); l.load(url,o=>setup(zUp(o),[],name),undefined,err); }).catch(err);
+  else if(ext==='3mf') import('three/addons/loaders/3MFLoader.js').then(({ThreeMFLoader})=>new ThreeMFLoader(mgr).load(url,o=>setup(zUp(o),[],name),undefined,err)).catch(err);
+  else if(ext==='amf') import('three/addons/loaders/AMFLoader.js').then(({AMFLoader})=>new AMFLoader(mgr).load(url,o=>setup(zUp(o),[],name),undefined,err)).catch(err);
+  else if(ext==='wrl'||ext==='vrml') import('three/addons/loaders/VRMLLoader.js').then(({VRMLLoader})=>new VRMLLoader(mgr).load(url,o=>setup(o,[],name),undefined,err)).catch(err);
+  else if(ext==='kmz') import('three/addons/loaders/KMZLoader.js').then(({KMZLoader})=>new KMZLoader(mgr).load(url,c=>setup(c.scene,c.animations||[],name),undefined,err)).catch(err);
+  else if(ext==='lwo') import('three/addons/loaders/LWOLoader.js').then(({LWOLoader})=>new LWOLoader(mgr).load(url,o=>{ const g=new THREE.Group(); o.meshes.forEach(m=>g.add(m)); setup(g,[],name); },undefined,err)).catch(err);
+  else if(ext==='vox') Promise.all([import('three/addons/loaders/VOXLoader.js')]).then(([{VOXLoader,VOXMesh}])=>new VOXLoader(mgr).load(url,chunks=>{ const g=new THREE.Group(); chunks.forEach(c=>g.add(new VOXMesh(c))); setup(g,[],name); },undefined,err)).catch(err);
+  else if(ext==='md2') import('three/addons/loaders/MD2Loader.js').then(({MD2Loader})=>new MD2Loader(mgr).load(url,async geo=>{
+    const ctx=gameCtx(url,name,blobs), stem=name.replace(/\.md2$/i,''); let map=null;
+    for(const e of ['png','jpg','tga','bmp']){ map=await loadImageTexture(ctx,stem+'.'+e); if(map) break; }
+    if(map){ map.flipY=true; map.needsUpdate=true; }
+    const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:map?0xffffff:0xbbbbbb,map,roughness:1}));
+    setup(m,geo.animations||[],name); },undefined,err)).catch(err);
   else $('msg').textContent='Unsupported format: .'+ext;
 }
+const zUp=o=>{ const g=new THREE.Group(); o.rotation.x=-Math.PI/2; g.add(o); return g; };
+const lc=s=>s.toLowerCase();
+// What the game-format loaders use to fetch files the model refers to (textures,
+// companion .mdl / .txd / .ifp): looked up by file name next to the model, or among dropped files.
+function gameCtx(url,name,blobs){
+  const baseDir=new URL('.',new URL(url,location.href)).href;
+  return { name,
+    extraTxd: blobs?Object.keys(blobs).filter(k=>/\.txd$/i.test(k)):[],
+    extraIfp: blobs?Object.keys(blobs).filter(k=>/\.ifp$/i.test(k)):[],
+    async fetch(ref){
+      const base=basename(ref); let u;
+      if(blobs){ const k=Object.keys(blobs).find(k=>lc(k)===lc(base)); if(!k) return null; u=blobs[k]; }
+      else u=baseDir+encodeURIComponent(base);
+      try{ const r=await fetch(u); return r.ok?await r.arrayBuffer():null; }catch{ return null; }
+    } };
+}
+async function loadGame(url,name,ext,blobs){
+  const buf=await (await fetch(url)).arrayBuffer(), ctx=gameCtx(url,name,blobs);
+  const magic=new TextDecoder('latin1').decode(new Uint8Array(buf,0,Math.min(4,buf.byteLength)));
+  let res;
+  if(ext==='dff') res=await (await import('./loaders/renderware.js')).loadDFF(buf,ctx);
+  else if(magic==='IDST') res=await (await import('./loaders/goldsrc.js')).loadGoldSrc(buf,ctx);
+  else if(magic==='IDPO') throw new Error('Quake 1 .mdl files are not supported');
+  else if(magic==='IDSQ') throw new Error('this is an animation-only part of a Half-Life model; open the main .mdl next to it');
+  else res=await (await import('./loaders/war3.js')).loadWar3(buf,ctx);
+  setup(res.scene,res.animations,name);
+}
+// GTA .ifp animations onto the loaded .dff
+async function addIfp(buf,fname){
+  if(!model||!model.userData.rw){ $('msg').textContent='Open a GTA .dff model first, then add '+fname; return; }
+  const {ifpClips}=await import('./loaders/renderware.js');
+  const add=ifpClips(buf,model);
+  if(!add.length){ $('msg').textContent='No animations in '+fname+' match this model'; return; }
+  if(!mixer) mixer=new THREE.AnimationMixer(model);
+  if(!clips.length) $('anims').innerHTML='';
+  const first=clips.length; clips=clips.concat(add); $('count').textContent=`(${clips.length})`;
+  add.forEach((cl,j)=>{const b=document.createElement('button');b.innerHTML=`<span>${cl.name}</span><small>${cl.duration.toFixed(1)}s</small>`;b.onclick=()=>playClip(first+j);$('anims').appendChild(b);});
+  const idle=add.findIndex(c=>/idle|stance/i.test(c.name)); playClip(first+(idle>=0?idle:0));
+  $('msg').textContent=`Added ${add.length} animations from ${fname}`;
+}
+window.addAnimFile=url=>fetch(url).then(r=>r.arrayBuffer()).then(b=>addIfp(b,decodeURIComponent(url.split('/').pop()))).catch(e=>{ $('msg').textContent='Could not load animations: '+e.message; });
 function loadFiles(files){
   files=[...files]; const blobs={}; files.forEach(f=>blobs[f.name]=URL.createObjectURL(f));
-  const main=files.find(f=>/\.(glb|gltf|fbx|obj|dae|stl|ply)$/i.test(f.name)); if(!main) return;
+  const main=files.find(f=>MODEL_RE.test(f.name));
+  if(!main){ const ifp=files.find(f=>/\.ifp$/i.test(f.name)); if(ifp) ifp.arrayBuffer().then(b=>addIfp(b,ifp.name)); return; }
   loadURL(blobs[main.name],main.name,blobs);
 }
 $('pick').onchange=e=>loadFiles(e.target.files);
@@ -239,7 +301,7 @@ addEventListener('drop',e=>{e.preventDefault();$('drop').style.display='none';lo
 
 const q=new URLSearchParams(location.search).get('file');
 if(q) loadURL(q,decodeURIComponent(q.split('/').pop()));
-else $('msg').textContent='Drop a .glb / .gltf / .fbx / .obj / .dae / .stl / .ply file here';
+else $('msg').textContent='Drop a 3D model here ('+MODEL_EXT.map(e=>'.'+e).join(' ')+')';
 
 renderer.setAnimationLoop(()=>{
   const dt=clock.getDelta();

@@ -10,9 +10,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-const MODEL_RE = /\.(glb|gltf|fbx|obj|dae|stl|ply)$/i;
+const MODEL_EXT = ['glb', 'gltf', 'fbx', 'obj', 'dae', 'stl', 'ply', '3ds', '3mf', 'amf', 'wrl', 'vrml',
+  'lwo', 'md2', 'vox', 'kmz', 'mdl', 'mdx', 'dff'];
+const MODEL_RE = new RegExp(`\\.(${MODEL_EXT.join('|')})$`, 'i');
 
-const IMG_RE = /\.(png|jpe?g|tga|bmp|gif|webp|dds|tiff?)$/i;
+const IMG_RE = /\.(png|jpe?g|tga|bmp|gif|webp|dds|tiff?|blp)$/i;
 
 // A model often points at textures in a folder that no longer exists (e.g. the
 // artist's C:\ drive). Look for a file with the same name near the model instead.
@@ -25,6 +27,11 @@ function findTexture(missing) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true }))
       if (e.isDirectory()) dirs.push(path.join(dir, e.name));
   } catch { /* dir missing */ }
+  try { // sibling folders, e.g. war3mapImported/ next to an "Extras" folder
+    const up = path.join(dir, '..');
+    for (const e of fs.readdirSync(up, { withFileTypes: true }))
+      if (e.isDirectory()) dirs.push(path.join(up, e.name));
+  } catch { /* skip */ }
   for (const d of dirs) {
     try {
       const hit = fs.readdirSync(d).find(n => n.toLowerCase() === want);
@@ -34,13 +41,10 @@ function findTexture(missing) {
   return null;
 }
 
+const fsURL = file => 'app://fs' + path.resolve(file).split(path.sep).map(encodeURIComponent).join('/');
 function viewerURL(file) {
   let u = 'app://ui/index.html';
-  if (file) {
-    const abs = path.resolve(file);
-    const fsUrl = 'app://fs' + abs.split(path.sep).map(encodeURIComponent).join('/');
-    u += '?file=' + encodeURIComponent(fsUrl);
-  }
+  if (file) u += '?file=' + encodeURIComponent(fsURL(file));
   return u;
 }
 
@@ -69,9 +73,13 @@ function createWindow(file) {
 async function openDialog(win) {
   const r = await dialog.showOpenDialog(win, {
     properties: ['openFile'],
-    filters: [{ name: '3D models', extensions: ['glb', 'gltf', 'fbx', 'obj', 'dae', 'stl', 'ply'] }],
+    filters: [{ name: '3D models', extensions: MODEL_EXT },
+      { name: 'GTA animations (add to the open .dff)', extensions: ['ifp'] }],
   });
-  if (!r.canceled && r.filePaths[0]) win.loadURL(viewerURL(r.filePaths[0]));
+  const f = !r.canceled && r.filePaths[0];
+  if (!f) return;
+  if (/\.ifp$/i.test(f)) win.webContents.executeJavaScript(`window.addAnimFile(${JSON.stringify(fsURL(f))})`);
+  else win.loadURL(viewerURL(f));
 }
 
 function fileFromArgv(argv) {

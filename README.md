@@ -7,7 +7,19 @@ Open a model, click an animation in the list, watch it play.
 
 ## Features
 
-- **Formats:** `.glb`, `.gltf`, `.fbx`, `.obj` (+ `.mtl`), `.dae`, `.stl`, `.ply`
+- **Formats:** `.glb`, `.gltf`, `.fbx`, `.obj` (+ `.mtl`), `.dae`, `.stl`, `.ply`,
+  `.3ds`, `.3mf`, `.amf`, `.wrl`/`.vrml`, `.lwo`, `.md2`, `.vox`, `.kmz`
+- **Game models:**
+  - **Warcraft III** `.mdx` and text `.mdl` (incl. Reforged skin weights): `.blp`
+    textures, every sequence as an animation, team color shown as red.
+  - **Half-Life / Counter-Strike 1.6** `.mdl` (GoldSrc): embedded textures, or the
+    `<name>T.mdl` texture file next to it, and all sequences, including ones in
+    `<name>01.mdl`… sequence-group files.
+  - **GTA III / Vice City / San Andreas** `.dff`: textures from the `.txd` with the
+    same name next to it, skinned peds, vehicle damage and low-detail parts
+    hidden. Animations come from `.ifp` files: drop one onto the window (or open it
+    with Ctrl+O) while a `.dff` is loaded, or drop the `.dff` and `.ifp` together.
+  - Not supported: Source engine (`.mdl` + `.vvd`/`.vtx`) and Quake 1 `.mdl`.
 - **Animations:** every clip in the file is listed with its length; click to play,
   or use ↑/↓. Play/pause, scrub timeline, speed, loop, and "keep in place" to
   ignore root motion.
@@ -46,8 +58,8 @@ chmod +x 3D-Model-Viewer-*.AppImage
 ./3D-Model-Viewer-*.AppImage model.glb
 ```
 
-or install it for your user (start-menu entry, icon, and default app for the
-supported model formats) with the script in this repo:
+or install it for your user (start-menu entry, icon, and default app for most of
+the supported model formats) with the script in this repo:
 
 ```bash
 ./packaging/install.sh 3D-Model-Viewer-*.AppImage

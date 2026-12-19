@@ -4,4 +4,11 @@
   <mime-type type="model/vnd.collada+xml"><comment>COLLADA 3D model</comment><sub-class-of type="application/xml"/><generic-icon name="model"/><glob pattern="*.dae" weight="60"/></mime-type>
   <mime-type type="model/x-ply"><comment>PLY 3D model</comment><generic-icon name="model"/><glob pattern="*.ply"/><magic><match type="string" offset="0" value="ply"/></magic></mime-type>
   <mime-type type="model/obj"><glob pattern="*.obj" weight="80"/></mime-type>
+  <mime-type type="application/x-amf"><comment>AMF 3D model</comment><generic-icon name="model"/><glob pattern="*.amf"/></mime-type>
+  <mime-type type="model/x-md2"><comment>Quake II model</comment><generic-icon name="model"/><glob pattern="*.md2"/><magic><match type="string" offset="0" value="IDP2"/></magic></mime-type>
+  <mime-type type="model/x-vox"><comment>MagicaVoxel model</comment><generic-icon name="model"/><glob pattern="*.vox"/><magic><match type="string" offset="0" value="VOX "/></magic></mime-type>
+  <mime-type type="model/x-mdl"><comment>Game model (Warcraft III / Half-Life)</comment><generic-icon name="model"/><glob pattern="*.mdl"/></mime-type>
+  <mime-type type="model/x-mdx"><comment>Warcraft III model</comment><generic-icon name="model"/><glob pattern="*.mdx"/><magic><match type="string" offset="0" value="MDLX"/></magic></mime-type>
+  <mime-type type="model/x-dff"><comment>GTA RenderWare model</comment><generic-icon name="model"/><glob pattern="*.dff" weight="60"/><magic priority="60"><match type="little32" offset="0" value="0x10"/></magic></mime-type>
+  <mime-type type="application/x-ifp"><comment>GTA animation package</comment><generic-icon name="model"/><glob pattern="*.ifp"/></mime-type>
 </mime-info>

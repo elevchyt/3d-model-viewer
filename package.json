@@ -1,8 +1,8 @@
 {
   "name": "3d-model-viewer",
   "productName": "3D Model Viewer",
-  "version": "1.0.0",
-  "description": "Simple desktop 3D model viewer for Linux with animation playback (glb, gltf, fbx, obj, dae, stl, ply)",
+  "version": "1.1.0",
+  "description": "Simple desktop 3D model viewer for Linux with animation playback (glb, gltf, fbx, obj, dae, stl, ply, 3ds, Warcraft III mdl/mdx, Half-Life mdl, GTA dff/ifp and more)",
   "main": "main.js",
   "author": "elevchyt",
   "license": "MIT",
@@ -11,10 +11,10 @@
     "start": "npm run vendor && electron .",
     "dist": "npm run vendor && electron-builder --linux AppImage"
   },
-  "dependencies": {},
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "jpeg-js": "^0.4.4",
     "three": "0.170.0"
   },
   "allowScripts": {
@@ -29,7 +29,8 @@
       "main.js",
       "icon.png",
       "package.json",
-      "lib/**/*"
+      "lib/**/*",
+      "loaders/**/*"
     ],
     "directories": {
       "output": "dist"
@@ -49,7 +50,19 @@
         "model/obj",
         "model/vnd.collada+xml",
         "model/stl",
-        "model/x-ply"
+        "model/x-ply",
+        "image/x-3ds",
+        "model/3mf",
+        "application/x-amf",
+        "model/vrml",
+        "image/x-lwo",
+        "model/x-md2",
+        "model/x-vox",
+        "application/vnd.google-earth.kmz",
+        "model/x-mdl",
+        "model/x-mdx",
+        "model/x-dff",
+        "application/x-ifp"
       ],
       "syncDesktopName": true
     },
@@ -62,7 +75,20 @@
           "obj",
           "dae",
           "stl",
-          "ply"
+          "ply",
+          "3ds",
+          "3mf",
+          "amf",
+          "wrl",
+          "vrml",
+          "lwo",
+          "md2",
+          "vox",
+          "kmz",
+          "mdl",
+          "mdx",
+          "dff",
+          "ifp"
         ],
         "name": "3D model"
       }
